@@ -13,6 +13,7 @@ import (
 	"github.com/fivemanage/db-agent/internal/backup"
 	"github.com/fivemanage/db-agent/internal/config"
 	"github.com/fivemanage/db-agent/internal/controlplane"
+	"github.com/fivemanage/db-agent/internal/failure"
 	"github.com/fivemanage/db-agent/internal/transfer"
 	"github.com/spf13/cobra"
 )
@@ -27,7 +28,11 @@ func newBackupCommand() *cobra.Command {
 			}
 			ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGINT, syscall.SIGTERM)
 			defer stop()
-			return runConfiguredBackup(ctx, config.ResolvePath(configPath), cmd.OutOrStdout(), cmd.ErrOrStderr())
+			err := runConfiguredBackup(ctx, config.ResolvePath(configPath), cmd.OutOrStdout(), cmd.ErrOrStderr())
+			if err != nil && ctx.Err() == nil && !errors.Is(err, backup.ErrRunning) {
+				failure.Log(cmd.ErrOrStderr(), "manual_backup", err)
+			}
+			return err
 		},
 	}
 	command.Flags().BoolVar(&now, "now", false, "start a backup immediately")
@@ -93,6 +98,9 @@ func runManualBackup(parent context.Context, runner *backup.Runner, client backu
 	cancel()
 	heartbeatErr := <-done
 	if heartbeatErr != nil {
+		if parent.Err() == nil && errors.Is(err, context.Canceled) && !errors.Is(err, backup.ErrState) && !errors.Is(err, transfer.ErrLocal) {
+			return heartbeatErr
+		}
 		return errors.Join(heartbeatErr, err)
 	}
 	if parent.Err() == nil && !errors.Is(err, backup.ErrRunning) && !errors.Is(err, transfer.ErrBusy) {

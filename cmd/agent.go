@@ -18,6 +18,7 @@ import (
 	"github.com/fivemanage/db-agent/internal/controlplane"
 	"github.com/fivemanage/db-agent/internal/database"
 	"github.com/fivemanage/db-agent/internal/diagnostic"
+	"github.com/fivemanage/db-agent/internal/failure"
 	"github.com/fivemanage/db-agent/internal/restorejob"
 	"github.com/spf13/cobra"
 )
@@ -37,7 +38,12 @@ var agentCmd = &cobra.Command{
 	},
 }
 
-func runConfiguredAgent(ctx context.Context, path string, output, errorOutput io.Writer, autoUpdate bool) error {
+func runConfiguredAgent(ctx context.Context, path string, output, errorOutput io.Writer, autoUpdate bool) (result error) {
+	defer func() {
+		if result != nil && ctx.Err() == nil {
+			failure.Log(errorOutput, "agent", result)
+		}
+	}()
 	settings, err := config.LoadAgent(path)
 	if err != nil {
 		return err
@@ -243,6 +249,7 @@ func runAgent(ctx context.Context, output, errorOutput io.Writer, work agentWork
 					fmt.Fprintln(output, "Heartbeat accepted. Agent connection established.")
 				} else if result.Connection == controlplane.Unreachable {
 					fmt.Fprintf(errorOutput, "Agent connection unavailable: %v\n", result.Err)
+					failure.Log(errorOutput, "heartbeat", result.Err)
 				}
 				previous = result.Connection
 			}

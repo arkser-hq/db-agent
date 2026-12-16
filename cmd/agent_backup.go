@@ -11,6 +11,7 @@ import (
 	"github.com/fivemanage/db-agent/internal/config"
 	"github.com/fivemanage/db-agent/internal/controlplane"
 	"github.com/fivemanage/db-agent/internal/diagnostic"
+	"github.com/fivemanage/db-agent/internal/failure"
 )
 
 const setupHeartbeatSyncTimeout = 5 * time.Second
@@ -60,8 +61,12 @@ func runBackupNow(ctx context.Context, path string, client *controlplane.Client)
 func reportAutomaticBackup(err error, output, errorOutput io.Writer) {
 	if errors.Is(err, backup.ErrConfirmationQueued) {
 		fmt.Fprintln(output, "Encrypted backup uploaded; waiting to confirm completion. The agent will retry automatically.")
+		failure.Log(output, "backup", err)
 	} else if err != nil {
 		fmt.Fprintln(errorOutput, "Automatic backup skipped or failed; check db-agent status and run db-agent test.")
+		if !errors.Is(err, backup.ErrRunning) {
+			failure.Log(errorOutput, "backup", err)
+		}
 	} else {
 		fmt.Fprintln(output, "Automatic backup uploaded and completion acknowledged.")
 	}

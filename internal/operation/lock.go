@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/fivemanage/db-agent/internal/failure"
 	"github.com/fivemanage/db-agent/internal/securefile"
 )
 
@@ -21,14 +22,14 @@ func TryLock(dir string) (func(), error) {
 		return nil, ErrState
 	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
-		return nil, &lockError{err}
+		return nil, &lockError{failure.At("create_backup_directory", "", err)}
 	}
 	unlock, err := securefile.TryLock(filepath.Join(dir, ".run.lock"))
 	if errors.Is(err, securefile.ErrLocked) {
 		return nil, ErrBusy
 	}
 	if err != nil {
-		return nil, &lockError{err}
+		return nil, &lockError{failure.At("lock", ".run.lock", err)}
 	}
 	return unlock, nil
 }

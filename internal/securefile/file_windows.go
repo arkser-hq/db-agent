@@ -4,6 +4,7 @@ import (
 	"os"
 	"unsafe"
 
+	"github.com/fivemanage/db-agent/internal/failure"
 	"golang.org/x/sys/windows"
 )
 
@@ -56,12 +57,18 @@ func checkPermissions(file *os.File) error {
 
 func checkDACL(sd *windows.SECURITY_DESCRIPTOR) error {
 	control, _, err := sd.Control()
-	if err != nil || control&windows.SE_DACL_PROTECTED == 0 {
-		return ErrUnsafe
+	if err != nil {
+		return failure.WithCause(failure.Because("unsafe_acl", ErrUnsafe), err)
+	}
+	if control&windows.SE_DACL_PROTECTED == 0 {
+		return failure.Because("unsafe_acl", ErrUnsafe)
 	}
 	dacl, _, err := sd.DACL()
-	if err != nil || dacl == nil || dacl.AceCount == 0 {
-		return ErrUnsafe
+	if err != nil {
+		return failure.WithCause(failure.Because("unsafe_acl", ErrUnsafe), err)
+	}
+	if dacl == nil || dacl.AceCount == 0 {
+		return failure.Because("unsafe_acl", ErrUnsafe)
 	}
 	system, err := windows.CreateWellKnownSid(windows.WinLocalSystemSid)
 	if err != nil {
@@ -77,13 +84,13 @@ func checkDACL(sd *windows.SECURITY_DESCRIPTOR) error {
 			return err
 		}
 		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE || ace.Header.AceFlags != 0 || ace.Header.AceSize < uint16(unsafe.Sizeof(*ace)) {
-			return ErrUnsafe
+			return failure.Because("unsafe_acl", ErrUnsafe)
 		}
 		// GetAce supplies an OS-validated ACE; SidStart is the beginning of its
 		// variable-length SID, not a separate pointer.
 		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
 		if !sid.Equals(system) && !sid.Equals(admins) {
-			return ErrUnsafe
+			return failure.Because("unsafe_acl", ErrUnsafe)
 		}
 	}
 	return nil

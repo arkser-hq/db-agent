@@ -8,6 +8,7 @@ import (
 
 	"github.com/fivemanage/db-agent/internal/backup"
 	"github.com/fivemanage/db-agent/internal/config"
+	"github.com/fivemanage/db-agent/internal/failure"
 	"github.com/spf13/cobra"
 )
 
@@ -44,7 +45,11 @@ func init() {
 	rootCmd.AddCommand(&cobra.Command{
 		Use: "status", Short: "Show recorded backup status and the next scheduled run", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return printBackupStatus(config.ResolvePath(configPath), cmd.OutOrStdout())
+			err := printBackupStatus(config.ResolvePath(configPath), cmd.OutOrStdout())
+			if err != nil {
+				failure.Log(cmd.ErrOrStderr(), "backup_status", err)
+			}
+			return err
 		},
 	})
 }

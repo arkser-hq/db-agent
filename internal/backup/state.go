@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/fivemanage/db-agent/internal/controlplane"
+	"github.com/fivemanage/db-agent/internal/failure"
 	"github.com/fivemanage/db-agent/internal/securefile"
 	"github.com/fivemanage/db-agent/internal/transfer"
 )
@@ -117,11 +118,11 @@ func (r *Runner) load() (Snapshot, error) {
 		return Snapshot{Version: 1, Activity: controlplane.Idle}, nil
 	}
 	if err != nil {
-		return Snapshot{}, &safeError{ErrState, err}
+		return Snapshot{}, &safeError{ErrState, failure.At("read", "run.json", err)}
 	}
 	var snapshot Snapshot
 	if json.Unmarshal(data, &snapshot) != nil || !snapshot.valid() {
-		return Snapshot{}, ErrState
+		return Snapshot{}, failure.At("validate", "run.json", failure.Because("invalid_state", ErrState))
 	}
 	return snapshot, nil
 }
@@ -169,14 +170,14 @@ func (r *Runner) save(snapshot Snapshot) error {
 	}
 	staged := r.statePath() + ".next"
 	if err := os.Remove(staged); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return &safeError{ErrState, err}
+		return &safeError{ErrState, failure.At("remove_staging_file", "run.json", err)}
 	}
 	if err := securefile.Create(staged, data); err != nil {
-		return &safeError{ErrState, err}
+		return &safeError{ErrState, failure.At("write_staging_file", "run.json", err)}
 	}
 	defer os.Remove(staged)
 	if err := securefile.ReplaceDurable(staged, r.statePath()); err != nil {
-		return &safeError{ErrState, err}
+		return &safeError{ErrState, failure.At("replace", "run.json", err)}
 	}
 	return nil
 }

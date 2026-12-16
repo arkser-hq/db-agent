@@ -72,7 +72,7 @@ func (r *Runner) Run(ctx context.Context, prepare func(context.Context) (Plan, e
 	if errors.Is(err, transfer.ErrBusy) {
 		return &safeError{ErrQueued, err}
 	}
-	if source.err != nil {
+	if source.err != nil && (err == nil || ctx.Err() != nil || !canceledOnly(source.err)) {
 		err = errors.Join(err, source.err)
 	}
 	if err != nil {
@@ -167,3 +167,22 @@ type safeError struct {
 func (e *safeError) Error() string        { return e.message.Error() }
 func (e *safeError) Unwrap() error        { return e.cause }
 func (e *safeError) Is(target error) bool { return target == e.message }
+
+func canceledOnly(err error) bool {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		children := joined.Unwrap()
+		if len(children) == 0 {
+			return false
+		}
+		for _, child := range children {
+			if !canceledOnly(child) {
+				return false
+			}
+		}
+		return true
+	}
+	if wrapped, ok := err.(interface{ Unwrap() error }); ok {
+		return canceledOnly(wrapped.Unwrap())
+	}
+	return errors.Is(err, context.Canceled)
+}

@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/fivemanage/db-agent/internal/config"
+	"github.com/fivemanage/db-agent/internal/failure"
 	services "github.com/fivemanage/db-agent/internal/service"
 	manager "github.com/kardianos/service"
 	"github.com/spf13/cobra"
@@ -101,6 +102,9 @@ var serviceRunCmd = &cobra.Command{
 				}
 				output = serviceLogWriter{log: logger.Info}
 				errorOutput = serviceLogWriter{log: logger.Error}
+				if err := services.EnsureRecovery(); err != nil {
+					failure.Log(errorOutput, "configure_service_recovery", err)
+				}
 			}
 
 			err := runConfiguredAgent(ctx, path, output, errorOutput, version != "dev")

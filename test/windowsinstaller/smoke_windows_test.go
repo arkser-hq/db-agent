@@ -25,6 +25,7 @@ import (
 	services "github.com/fivemanage/db-agent/internal/service"
 	manager "github.com/kardianos/service"
 	"golang.org/x/sys/windows/registry"
+	"golang.org/x/sys/windows/svc/mgr"
 )
 
 func TestWindowsBootstrapServiceOnly(t *testing.T) {
@@ -188,7 +189,33 @@ func TestWindowsBootstrapServiceOnly(t *testing.T) {
 	case <-time.After(45 * time.Second):
 		t.Fatal("installed service did not authenticate its heartbeat")
 	}
+	checkRecovery(t)
 	t.Logf("native Windows bootstrap + service-only liveness: %s; not a full wizard/backup or two-minute customer qualification", time.Since(started))
+}
+
+func checkRecovery(t *testing.T) {
+	t.Helper()
+	scm, err := mgr.Connect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer scm.Disconnect()
+	service, err := scm.OpenService(services.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	actions, err := service.RecoveryActions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(actions) != 3 || actions[0].Type != mgr.ServiceRestart || actions[1].Type != mgr.ServiceRestart || actions[2].Type != mgr.NoAction {
+		t.Fatalf("service did not configure bounded restart attempts: %+v", actions)
+	}
+	flag, err := service.RecoveryActionsOnNonCrashFailures()
+	if err != nil || !flag {
+		t.Fatalf("service did not enable recovery on non-crash failures: enabled=%t, err=%v", flag, err)
+	}
 }
 
 const environmentKey = `SYSTEM\CurrentControlSet\Control\Session Manager\Environment`

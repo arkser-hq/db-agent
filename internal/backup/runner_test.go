@@ -555,3 +555,28 @@ func TestStageFailureStillRemovesCiphertextWhenSavingFailureFails(t *testing.T) 
 		t.Fatal("state-save failure retained partial ciphertext")
 	}
 }
+
+func TestMidStreamFailureDoesNotReportChildDumpCancellation(t *testing.T) {
+	dir := t.TempDir()
+	r := testRunner(t, dir, &testPlane{}, nil, transfer.Options{MaxBytes: 50})
+	joined := make(chan struct{})
+
+	err := r.Run(context.Background(), plan(t, artifact.Zstd, func(ctx context.Context, dst io.Writer) error {
+		defer close(joined)
+		chunk := []byte(strings.Repeat("a", 4096))
+		for {
+			if _, err := dst.Write(chunk); err != nil {
+				<-ctx.Done()
+				return ctx.Err()
+			}
+		}
+	}))
+
+	await(t, joined)
+	if !errors.Is(err, ErrSpace) {
+		t.Fatalf("expected ErrSpace, got: %v", err)
+	}
+	if errors.Is(err, context.Canceled) {
+		t.Fatalf("uncanceled downstream failure wrapped child context.Canceled: %v", err)
+	}
+}

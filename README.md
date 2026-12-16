@@ -224,6 +224,10 @@ Rename-Item 'C:\Program Files\db-agent\db-agent.exe' 'db-agent.exe.v0.1.0.bak'
 | **Service name** | `db-agent` (LocalSystem) | `db-agent.service` (`systemd`, root) |
 | **Runtime logs** | Event Viewer → Application (source `db-agent`) | `journalctl -u db-agent` |
 
+Look for `db-agent operation failed` in runtime logs. The structured entry can show the operation, fixed state filename, OS error number, HTTP status, or dump process exit code. It does not include raw errors, state contents, credentials, or signed URLs.
+
+On Windows, the service configures two restart attempts after failure (after 30 and 60 seconds) when no recovery actions have been configured. After the second attempt, Windows takes no further action until the failure count resets after 24 hours without a failure. The agent keeps existing recovery actions. Windows may require a reboot for the setting that handles non-crash failures to take effect. Check the configured policy with `sc.exe qfailure db-agent` and `sc.exe qfailureflag db-agent`.
+
 Keep `config.yaml` and `encryption.key` restricted (`0600` on Linux, SYSTEM/Administrators-only on Windows) and never paste them into support tickets or chat.
 
 ---
