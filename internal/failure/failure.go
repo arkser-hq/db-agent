@@ -113,8 +113,6 @@ func reason(err error) string {
 	var rejected interface{ FailureReason() string }
 	var errno syscall.Errno
 	switch {
-	case errors.Is(err, context.Canceled):
-		return "canceled"
 	case errors.As(err, &dns):
 		return "dns"
 	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &timeout) && timeout.Timeout():
@@ -133,10 +131,12 @@ func reason(err error) string {
 		return "http_error"
 	case errors.As(err, &process):
 		return "process_exit"
-	case errors.As(err, &errno):
-		return "os_error"
 	case errors.As(err, &rejected):
 		return rejected.FailureReason()
+	case errors.As(err, &errno):
+		return "os_error"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
 	default:
 		return "operation_failed"
 	}

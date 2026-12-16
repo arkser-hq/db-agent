@@ -2,6 +2,7 @@ package failure
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"net"
@@ -45,6 +46,51 @@ func TestLogUsesTypedCausesWithoutSensitiveText(t *testing.T) {
 			}
 			if strings.Contains(output.String(), "sensitive") {
 				t.Fatal("diagnostics exposed the original error text")
+			}
+		})
+	}
+}
+
+func TestLogPreservesExplicitReasonAndConcreteCauseOverCancellation(t *testing.T) {
+	tests := []struct {
+		name   string
+		err    error
+		reason string
+		code   syscall.Errno
+	}{
+		{
+			name:   "explicit reason with errno",
+			err:    WithCause(Because("unsafe_acl", errors.New("unsafe")), syscall.Errno(4312)),
+			reason: "unsafe_acl",
+			code:   syscall.Errno(4312),
+		},
+		{
+			name:   "joined concrete cause with canceled child",
+			err:    errors.Join(&os.PathError{Op: "write", Path: "sensitive", Err: syscall.ENOSPC}, context.Canceled),
+			reason: "disk_full",
+			code:   syscall.ENOSPC,
+		},
+		{
+			name:   "pure cancellation",
+			err:    context.Canceled,
+			reason: "canceled",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var output bytes.Buffer
+			Log(&output, "backup", tc.err)
+
+			var entry struct {
+				Reason string `json:"reason"`
+				Code   uint64 `json:"os_error_code"`
+			}
+			if err := json.Unmarshal(output.Bytes(), &entry); err != nil {
+				t.Fatal(err)
+			}
+			if entry.Reason != tc.reason || entry.Code != uint64(tc.code) {
+				t.Fatalf("unexpected diagnostic fields: %+v", entry)
 			}
 		})
 	}

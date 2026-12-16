@@ -1,7 +1,9 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"strings"
@@ -11,6 +13,7 @@ import (
 	"github.com/fivemanage/db-agent/internal/artifact"
 	"github.com/fivemanage/db-agent/internal/backup"
 	"github.com/fivemanage/db-agent/internal/controlplane"
+	"github.com/fivemanage/db-agent/internal/failure"
 	"github.com/fivemanage/db-agent/internal/key"
 	"github.com/fivemanage/db-agent/internal/transfer"
 )
@@ -99,7 +102,7 @@ func TestManualBackupCredentialRejectionCancelsAndJoinsDump(t *testing.T) {
 	heartbeats := manualHeartbeat{
 		run: func(context.Context, func() controlplane.State) error {
 			<-started
-			return controlplane.ErrCredentialRejected
+			return failure.WithCause(controlplane.ErrCredentialRejected, &controlplane.ResponseError{StatusCode: 401, Operation: "heartbeat"})
 		},
 		final: func(controlplane.State) error { t.Error("rejected credential sent another heartbeat"); return nil },
 	}
@@ -121,6 +124,21 @@ func TestManualBackupCredentialRejectionCancelsAndJoinsDump(t *testing.T) {
 	case err := <-done:
 		if !errors.Is(err, controlplane.ErrCredentialRejected) {
 			t.Fatalf("credential rejection wasn't terminal: %v", err)
+		}
+		if errors.Is(err, context.Canceled) {
+			t.Fatalf("credential rejection wrapped child context.Canceled: %v", err)
+		}
+		var output bytes.Buffer
+		failure.Log(&output, "manual_backup", err)
+		var entry struct {
+			Reason     string `json:"reason"`
+			HTTPStatus int    `json:"http_status"`
+		}
+		if err := json.Unmarshal(output.Bytes(), &entry); err != nil {
+			t.Fatal(err)
+		}
+		if entry.Reason != "http_error" || entry.HTTPStatus != 401 {
+			t.Fatalf("unexpected diagnostic fields: %+v", entry)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("rejection didn't join workers")

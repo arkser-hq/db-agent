@@ -98,6 +98,9 @@ func runManualBackup(parent context.Context, runner *backup.Runner, client backu
 	cancel()
 	heartbeatErr := <-done
 	if heartbeatErr != nil {
+		if parent.Err() == nil && errors.Is(err, context.Canceled) && !errors.Is(err, backup.ErrState) && !errors.Is(err, transfer.ErrLocal) {
+			return heartbeatErr
+		}
 		return errors.Join(heartbeatErr, err)
 	}
 	if parent.Err() == nil && !errors.Is(err, backup.ErrRunning) && !errors.Is(err, transfer.ErrBusy) {
