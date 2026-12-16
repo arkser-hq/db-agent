@@ -29,6 +29,8 @@ func printBackupStatus(path string, output io.Writer) error {
 		fmt.Fprintf(output, "Last backup: %s (started %s, pending: %t).\n", run.Status, run.StartedAt.Local().Format(time.RFC3339), run.Pending)
 		if run.Status == "success" && run.Pending {
 			fmt.Fprintln(output, "Encrypted backup uploaded; waiting to confirm completion.")
+		} else if run.Status == "unconfirmed" {
+			fmt.Fprintln(output, "Encrypted backup uploaded, but completion was rejected by the control plane; archived attempt requires reconciliation.")
 		}
 	}
 	fmt.Fprintf(output, "Recorded backup activity: %s.\n", snapshot.Activity)

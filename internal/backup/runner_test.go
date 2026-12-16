@@ -580,3 +580,116 @@ func TestMidStreamFailureDoesNotReportChildDumpCancellation(t *testing.T) {
 		t.Fatalf("uncanceled downstream failure wrapped child context.Canceled: %v", err)
 	}
 }
+
+func TestTerminalCompletionRejectionArchivesUnconfirmedAttemptAndUnblocksNextBackup(t *testing.T) {
+	for _, code := range []int{http.StatusGone, http.StatusConflict, http.StatusUnprocessableEntity} {
+		t.Run(http.StatusText(code), func(t *testing.T) {
+			var puts atomic.Int32
+			storage := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				puts.Add(1)
+				io.Copy(io.Discard, r.Body)
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			defer storage.Close()
+
+			p := &testPlane{
+				url:           storage.URL,
+				completeError: &controlplane.ResponseError{StatusCode: http.StatusServiceUnavailable},
+			}
+			dir := t.TempDir()
+			r := testRunner(t, dir, p, storage, transfer.Options{})
+
+			err := r.Run(context.Background(), plan(t, artifact.Zstd, func(_ context.Context, dst io.Writer) error {
+				_, err := io.WriteString(dst, "uploaded but unconfirmed dump")
+				return err
+			}))
+			if !errors.Is(err, ErrConfirmationQueued) {
+				t.Fatalf("expected queued confirmation on 503, got: %v", err)
+			}
+
+			p.completeError = &controlplane.ResponseError{StatusCode: code, Operation: "backup completion"}
+			err = r.Resume(context.Background())
+			if !errors.Is(err, transfer.ErrArchived) || errors.Is(err, ErrConfirmationQueued) || errors.Is(err, ErrQueued) {
+				t.Fatalf("expected archived terminal error, got: %v", err)
+			}
+
+			snapshot, snapErr := r.Snapshot()
+			if snapErr != nil || snapshot.Activity != controlplane.Error || snapshot.LastError != controlplane.CompletionFailed ||
+				snapshot.Latest == nil || snapshot.Latest.Status != "unconfirmed" || snapshot.Latest.Pending || snapshot.Latest.Checksum == "" {
+				t.Fatalf("unconfirmed archived backup was misreported: %+v %v", snapshot, snapErr)
+			}
+			if state := r.HeartbeatState(controlplane.State{Status: controlplane.Idle}); state.Status != controlplane.Error || state.Problem != controlplane.CompletionFailed {
+				t.Fatalf("heartbeat treated unconfirmed backup as completed: %+v", state)
+			}
+
+			p.completeError = nil
+			if err := r.Run(context.Background(), plan(t, artifact.Zstd, func(_ context.Context, dst io.Writer) error {
+				_, err := io.WriteString(dst, "fresh backup after unconfirmed archival")
+				return err
+			})); err != nil {
+				t.Fatalf("fresh backup remained blocked after archival: %v", err)
+			}
+			snapshot, snapErr = r.Snapshot()
+			if snapErr != nil || snapshot.Activity != controlplane.Idle || snapshot.Latest.Status != "success" || snapshot.Latest.Pending || puts.Load() != 2 {
+				t.Fatalf("fresh backup did not reach healthy idle state: %+v %v puts=%d", snapshot, snapErr, puts.Load())
+			}
+		})
+	}
+}
+
+func TestInterruptedObserverDuringArchivalKeepsSlotLockedUntilRetry(t *testing.T) {
+	storage := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer storage.Close()
+
+	p := &testPlane{
+		url:           storage.URL,
+		initiateError: &controlplane.ResponseError{StatusCode: http.StatusServiceUnavailable},
+	}
+	dir := t.TempDir()
+	r := testRunner(t, dir, p, storage, transfer.Options{})
+
+	if err := r.Run(context.Background(), plan(t, artifact.Zstd, func(_ context.Context, dst io.Writer) error {
+		_, err := io.WriteString(dst, "queued payload")
+		return err
+	})); !errors.Is(err, ErrQueued) {
+		t.Fatalf("initial run not queued: %v", err)
+	}
+
+	// Block run.json replacement while archiving so the slot cannot be released early.
+	staged := filepath.Join(dir, "run.json.next")
+	if err := os.Mkdir(staged, 0700); err != nil {
+		t.Fatal(err)
+	}
+	block := filepath.Join(staged, "keep")
+	if err := os.WriteFile(block, []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	p.initiateError = &controlplane.ResponseError{StatusCode: http.StatusGone, Operation: "backup initiation"}
+	if err := r.Resume(context.Background()); !errors.Is(err, ErrState) {
+		t.Fatalf("expected ErrState when run.json update fails during archival, got: %v", err)
+	}
+
+	if err := os.Remove(block); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(staged); err != nil {
+		t.Fatal(err)
+	}
+
+	restarted := testRunner(t, dir, p, storage, transfer.Options{})
+	if err := restarted.Resume(context.Background()); !errors.Is(err, transfer.ErrArchived) {
+		t.Fatalf("expected ErrArchived after run.json recovery, got: %v", err)
+	}
+
+	p.initiateError = nil
+	if err := restarted.Run(context.Background(), plan(t, artifact.Zstd, func(_ context.Context, dst io.Writer) error {
+		_, err := io.WriteString(dst, "fresh payload")
+		return err
+	})); err != nil {
+		t.Fatalf("fresh backup failed after archival recovery: %v", err)
+	}
+}

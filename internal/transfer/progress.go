@@ -9,12 +9,15 @@ import (
 // Progress contains only durable, non-secret run metadata. Acknowledged means
 // the terminal report was accepted, not merely that the PUT finished.
 type Progress struct {
-	RequestID    string
-	BackupID     string
-	StartedAt    time.Time
-	Phase        string
-	Completion   controlplane.CompleteBackupRequest
-	Acknowledged bool
+	RequestID              string
+	BackupID               string
+	StartedAt              time.Time
+	Phase                  string
+	Completion             controlplane.CompleteBackupRequest
+	Acknowledged           bool
+	Archived               bool
+	QueuePhase             string
+	ReconciliationRequired bool
 }
 
 type session struct {
@@ -26,10 +29,16 @@ func (s *session) notify(e *entry, acknowledged bool) error {
 	if s.observe == nil {
 		return nil
 	}
-	if err := s.observe(Progress{
+	progress := Progress{
 		RequestID: e.RequestID, BackupID: e.BackupID, StartedAt: e.Initiation.StartedAt,
 		Phase: e.Phase, Completion: e.Completion, Acknowledged: acknowledged,
-	}); err != nil {
+	}
+	if e.Archive != nil {
+		progress.Archived = acknowledged
+		progress.QueuePhase = e.Archive.QueuePhase
+		progress.ReconciliationRequired = e.Archive.ReconciliationRequired
+	}
+	if err := s.observe(progress); err != nil {
 		return &safeError{ErrLocal, err}
 	}
 	return nil

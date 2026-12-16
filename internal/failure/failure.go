@@ -67,6 +67,21 @@ func Queued(age time.Duration, sessions int, err error) error {
 	return &queuedError{err, age, sessions}
 }
 
+type archivedError struct {
+	error
+	phase       string
+	reason      string
+	disposition string
+}
+
+func (e *archivedError) Unwrap() error { return e.error }
+
+// Archived attaches constant diagnostic labels describing a terminal queued
+// attempt that was moved out of the active slot.
+func Archived(phase, terminalReason, disposition string, err error) error {
+	return &archivedError{err, phase, terminalReason, disposition}
+}
+
 // Details projects only allowlisted fields, including when err wraps a secret.
 func Details(err error) []slog.Attr {
 	attrs := []slog.Attr{slog.String("os", runtime.GOOS), slog.String("reason", reason(err))}
@@ -92,6 +107,18 @@ func Details(err error) []slog.Attr {
 	var queued *queuedError
 	if errors.As(err, &queued) {
 		attrs = append(attrs, slog.Int64("queue_age_seconds", int64(queued.age/time.Second)), slog.Int("upload_sessions", queued.sessions))
+	}
+	var archived *archivedError
+	if errors.As(err, &archived) {
+		if archived.phase != "" {
+			attrs = append(attrs, slog.String("failed_phase", archived.phase))
+		}
+		if archived.reason != "" {
+			attrs = append(attrs, slog.String("terminal_reason", archived.reason))
+		}
+		if archived.disposition != "" {
+			attrs = append(attrs, slog.String("disposition", archived.disposition))
+		}
 	}
 	return attrs
 }

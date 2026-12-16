@@ -153,7 +153,7 @@ func (s Snapshot) valid() bool {
 	switch run.Status {
 	case "backing_up", "uploading", "failed":
 		return run.Checksum == ""
-	case "success":
+	case "success", "unconfirmed":
 		return checksumPattern.MatchString(run.Checksum)
 	default:
 		return false
@@ -203,6 +203,22 @@ func (r *Runner) observe(progress transfer.Progress) error {
 		}
 		if completion.Status == "failed" {
 			snapshot.Activity, snapshot.LastError = controlplane.Error, completion.Problem
+		}
+	case "archiving":
+		completion := progress.Completion
+		snapshot.Activity = controlplane.Error
+		snapshot.Latest.SizeBytes = completion.SizeBytes
+		snapshot.Latest.DurationSeconds = completion.DurationSeconds
+		if progress.ReconciliationRequired {
+			snapshot.Latest.Status = "unconfirmed"
+			snapshot.Latest.Checksum = completion.Checksum
+			snapshot.LastError = controlplane.CompletionFailed
+		} else {
+			snapshot.Latest.Status = "failed"
+			snapshot.LastError = completion.Problem
+			if progress.QueuePhase == "ready" || snapshot.LastError == controlplane.NoProblem {
+				snapshot.LastError = controlplane.UploadFailed
+			}
 		}
 	default:
 		return ErrState

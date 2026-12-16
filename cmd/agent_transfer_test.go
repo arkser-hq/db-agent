@@ -1,9 +1,12 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -194,4 +197,104 @@ func TestRejectedTransferCredentialStopsHeartbeatWorkers(t *testing.T) {
 	if !errors.Is(err, controlplane.ErrCredentialRejected) {
 		t.Fatalf("credential rejection wasn't terminal: %v", err)
 	}
+}
+
+type goneReportPlane struct{}
+
+func (*goneReportPlane) InitiateBackup(context.Context, controlplane.InitiateBackupRequest) (controlplane.InitiateBackupResponse, error) {
+	return controlplane.InitiateBackupResponse{}, &controlplane.ResponseError{StatusCode: http.StatusGone, Operation: "backup initiation"}
+}
+
+func (*goneReportPlane) CompleteBackup(context.Context, string, controlplane.CompleteBackupRequest) error {
+	return &controlplane.ResponseError{StatusCode: http.StatusGone, Operation: "backup completion"}
+}
+
+func TestArchivedTerminalAttemptLogsStructuredDiagnosticAndKeepsAgentRunning(t *testing.T) {
+	p := &queuedReportPlane{fail: true}
+	dir := t.TempDir()
+	u, err := transfer.New(dir, p, transfer.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Run(context.Background(), io.NopCloser(strings.NewReader("dump")), key.Key{}, artifact.Zstd, nil); !errors.Is(err, transfer.ErrPending) {
+		t.Fatalf("expected ErrPending, got: %v", err)
+	}
+
+	restarted, err := transfer.New(dir, &goneReportPlane{}, transfer.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var output bytes.Buffer
+	logged := make(chan struct{})
+	writer := &notifyLineWriter{
+		buf:    &output,
+		needle: `"disposition"`,
+		notify: logged,
+	}
+	done := make(chan error, 1)
+
+	heartbeats := func(ctx context.Context, report func(controlplane.Result)) error {
+		report(controlplane.Result{Connection: controlplane.Connected})
+		<-ctx.Done()
+		return nil
+	}
+	resume := func(ctx context.Context) error {
+		return restarted.Resume(ctx)
+	}
+
+	go func() {
+		done <- runHeartbeatTransfers(ctx, heartbeats, resume, nil, writer)
+	}()
+
+	select {
+	case <-logged:
+	case <-time.After(time.Second):
+		t.Fatal("archived diagnostic was not logged")
+	}
+	cancel()
+
+	if err := <-done; err != nil {
+		t.Fatalf("archived attempt unexpectedly stopped heartbeat worker: %v", err)
+	}
+
+	lines := strings.Split(strings.TrimSpace(output.String()), "\n")
+	if len(lines) < 2 || !strings.Contains(lines[0], "archived to unblock new backups") {
+		t.Fatalf("missing archived human message: %q", output.String())
+	}
+
+	var diag struct {
+		Stage          string `json:"stage"`
+		FailedPhase    string `json:"failed_phase"`
+		TerminalReason string `json:"terminal_reason"`
+		Disposition    string `json:"disposition"`
+		HTTPStatus     int    `json:"http_status"`
+	}
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &diag); err != nil {
+		t.Fatalf("invalid diagnostic JSON %q: %v", lines[len(lines)-1], err)
+	}
+	if diag.Stage != "backup_retry" || diag.FailedPhase != "complete_backup" ||
+		diag.TerminalReason != "attempt_expired" || diag.Disposition != "archived_failed_report" ||
+		diag.HTTPStatus != http.StatusGone {
+		t.Fatalf("unexpected diagnostic fields: %+v", diag)
+	}
+}
+
+type notifyLineWriter struct {
+	buf    *bytes.Buffer
+	needle string
+	notify chan struct{}
+	closed bool
+}
+
+func (w *notifyLineWriter) Write(p []byte) (int, error) {
+	n, err := w.buf.Write(p)
+	if !w.closed && strings.Contains(w.buf.String(), w.needle) {
+		w.closed = true
+		close(w.notify)
+	}
+	return n, err
 }
