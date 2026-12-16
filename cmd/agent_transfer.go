@@ -76,6 +76,9 @@ func runHeartbeatTransfers(
 				if errors.Is(err, backup.ErrConfirmationQueued) {
 					fmt.Fprintln(output, "Encrypted backup uploaded; waiting to confirm completion. The agent will retry automatically.")
 					failure.Log(output, "backup_retry", err)
+				} else if errors.Is(err, transfer.ErrArchived) {
+					fmt.Fprintln(output, "Queued backup attempt was rejected by the control plane and archived to unblock new backups; check local backup status.")
+					failure.Log(output, "backup_retry", err)
 				} else if err != nil && !errors.Is(err, transfer.ErrBusy) && !errors.Is(err, backup.ErrRunning) {
 					fmt.Fprintln(output, "Backup transfer remains queued or failed; check local backup status.")
 					failure.Log(output, "backup_retry", err)

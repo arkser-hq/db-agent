@@ -83,7 +83,7 @@ func (r *Runner) Run(ctx context.Context, prepare func(context.Context) (Plan, e
 	if err != nil {
 		return err
 	}
-	if snapshot.Latest != nil && snapshot.Latest.Status == "failed" {
+	if snapshot.Latest != nil && (snapshot.Latest.Status == "failed" || snapshot.Latest.Status == "unconfirmed") {
 		return ErrFailed
 	}
 	return nil
@@ -141,7 +141,7 @@ func (r *Runner) failure(err error) error {
 		problem = controlplane.BackupFailed
 	}
 	if snapshot, loadErr := r.load(); loadErr == nil && snapshot.Latest != nil {
-		if snapshot.Latest.Status == "failed" && snapshot.LastError != controlplane.NoProblem {
+		if (snapshot.Latest.Status == "failed" || snapshot.Latest.Status == "unconfirmed") && snapshot.LastError != controlplane.NoProblem {
 			problem = snapshot.LastError
 		} else if snapshot.confirmationPending() {
 			var response *controlplane.ResponseError

@@ -95,3 +95,36 @@ func TestLogPreservesExplicitReasonAndConcreteCauseOverCancellation(t *testing.T
 		})
 	}
 }
+
+func TestLogIncludesArchivedAttemptDiagnosticsWithoutSensitiveText(t *testing.T) {
+	cause := At("complete_backup", "", WithCause(errors.New("backup rejected"), &httpStatusError{code: 410}))
+	err := Archived("complete_backup", "attempt_expired", "archived_unconfirmed_report", cause)
+
+	var output bytes.Buffer
+	Log(&output, "backup_retry", err)
+
+	var entry struct {
+		Stage          string `json:"stage"`
+		Reason         string `json:"reason"`
+		Operation      string `json:"operation"`
+		HTTPStatus     int    `json:"http_status"`
+		FailedPhase    string `json:"failed_phase"`
+		TerminalReason string `json:"terminal_reason"`
+		Disposition    string `json:"disposition"`
+	}
+	if err := json.Unmarshal(output.Bytes(), &entry); err != nil {
+		t.Fatal(err)
+	}
+	if entry.Stage != "backup_retry" || entry.Reason != "http_error" || entry.Operation != "complete_backup" ||
+		entry.HTTPStatus != 410 || entry.FailedPhase != "complete_backup" ||
+		entry.TerminalReason != "attempt_expired" || entry.Disposition != "archived_unconfirmed_report" {
+		t.Fatalf("unexpected archived diagnostic fields: %+v", entry)
+	}
+}
+
+type httpStatusError struct {
+	code int
+}
+
+func (e *httpStatusError) Error() string   { return "secret-response-body" }
+func (e *httpStatusError) HTTPStatus() int { return e.code }

@@ -21,12 +21,13 @@ import (
 )
 
 var (
-	ErrBusy    = errors.New("a backup or queued completion already owns the local transfer slot")
-	ErrPending = errors.New("encrypted backup transfer or completion is queued for a later session")
-	ErrUpload  = errors.New("encrypted backup upload failed")
-	ErrLimit   = errors.New("encrypted backup exceeds the local spool or free-space limit")
-	ErrLocal   = errors.New("cannot access private backup transfer state")
-	ErrBackup  = errors.New("backup encryption or local staging failed")
+	ErrBusy     = errors.New("a backup or queued completion already owns the local transfer slot")
+	ErrPending  = errors.New("encrypted backup transfer or completion is queued for a later session")
+	ErrArchived = errors.New("queued backup attempt was rejected by the control plane and archived to unblock new backups")
+	ErrUpload   = errors.New("encrypted backup upload failed")
+	ErrLimit    = errors.New("encrypted backup exceeds the local spool or free-space limit")
+	ErrLocal    = errors.New("cannot access private backup transfer state")
+	ErrBackup   = errors.New("backup encryption or local staging failed")
 )
 
 // Keep causes inspectable without exposing filesystem paths or signed URLs in logs.

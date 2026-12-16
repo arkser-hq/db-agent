@@ -380,6 +380,12 @@ func (u *session) resume(parent context.Context, e *entry) (result error) {
 	ctx, cancel := context.WithTimeout(parent, u.options.SessionTimeout)
 	defer cancel()
 
+	if e.Phase == "archiving" {
+		if parent.Err() != nil {
+			return parent.Err()
+		}
+		return u.finishArchive(e, nil)
+	}
 	if e.Phase == "report" {
 		return u.deliver(ctx, e)
 	}
@@ -415,6 +421,9 @@ func (u *session) resume(parent context.Context, e *entry) (result error) {
 			lastFailure = failure.At("initiate_backup", "", err)
 			if errors.Is(err, controlplane.ErrCredentialRejected) {
 				return lastFailure
+			}
+			if reason, status, ok := terminalAPIError("initiate_backup", err); ok {
+				return u.archive(e, "initiate_backup", reason, status, lastFailure)
 			}
 
 			break
@@ -497,7 +506,11 @@ func (u *session) deliver(ctx context.Context, e *entry) error {
 	if e.BackupID == "" {
 		target, err := u.plane.InitiateBackup(ctx, e.Initiation)
 		if err != nil {
-			return &safeError{ErrPending, failure.At("initiate_backup", "", err)}
+			wrapped := failure.At("initiate_backup", "", err)
+			if reason, status, ok := terminalAPIError("initiate_backup", err); ok {
+				return u.archive(e, "initiate_backup", reason, status, wrapped)
+			}
+			return &safeError{ErrPending, wrapped}
 		}
 
 		e.BackupID = target.BackupID
@@ -507,7 +520,11 @@ func (u *session) deliver(ctx context.Context, e *entry) error {
 	}
 
 	if err := u.plane.CompleteBackup(ctx, e.BackupID, e.Completion); err != nil {
-		return &safeError{ErrPending, failure.At("complete_backup", "", err)}
+		wrapped := failure.At("complete_backup", "", err)
+		if reason, status, ok := terminalAPIError("complete_backup", err); ok {
+			return u.archive(e, "complete_backup", reason, status, wrapped)
+		}
+		return &safeError{ErrPending, wrapped}
 	}
 	if err := u.notify(e, true); err != nil {
 		return err

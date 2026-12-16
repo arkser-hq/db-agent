@@ -80,6 +80,40 @@ func TestBackupStatusExplainsPendingSuccessfulCompletion(t *testing.T) {
 	}
 }
 
+func TestBackupStatusExplainsArchivedUnconfirmedCompletion(t *testing.T) {
+	dir := t.TempDir()
+	run := backup.Snapshot{
+		Version:   1,
+		Activity:  controlplane.Error,
+		LastError: controlplane.CompletionFailed,
+		Latest: &backup.Run{
+			RequestID: strings.Repeat("a", 64),
+			BackupID:  "backup_1",
+			StartedAt: time.Now(),
+			Status:    "unconfirmed",
+			Pending:   false,
+			Checksum:  "sha256:" + strings.Repeat("b", 64),
+		},
+	}
+	data, err := json.Marshal(run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := securefile.Create(filepath.Join(dir, "backup-transfer", "run.json"), data); err != nil {
+		t.Fatal(err)
+	}
+
+	var output bytes.Buffer
+	if err := printBackupStatus(filepath.Join(dir, "config.yaml"), &output); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Last backup: unconfirmed", "pending: false", "requires reconciliation", "Recorded backup activity: error"} {
+		if !strings.Contains(output.String(), want) {
+			t.Fatalf("unconfirmed status omitted %q: %s", want, output.String())
+		}
+	}
+}
+
 func TestBackupStatusDoesNotEchoInvalidPrivateState(t *testing.T) {
 	dir := t.TempDir()
 	if err := securefile.Create(filepath.Join(dir, "backup-transfer", "schedule.json"), []byte("private-invalid-state")); err != nil {

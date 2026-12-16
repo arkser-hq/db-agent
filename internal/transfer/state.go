@@ -18,7 +18,18 @@ var identityPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 var backupPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 var checksumPattern = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
 
-const maxStateBytes = 64 << 10
+const maxStateBytes = 72 << 10
+
+type archiveState struct {
+	QueuePhase             string    `json:"queue_phase"`
+	FailedPhase            string    `json:"failed_phase"`
+	TerminalReason         string    `json:"terminal_reason"`
+	HTTPStatus             int       `json:"http_status"`
+	Disposition            string    `json:"disposition"`
+	ArchivedAt             time.Time `json:"archived_at"`
+	HasCiphertext          bool      `json:"has_ciphertext"`
+	ReconciliationRequired bool      `json:"reconciliation_required"`
+}
 
 type entry struct {
 	Version    int                                `json:"version"`
@@ -30,6 +41,7 @@ type entry struct {
 	NotBefore  time.Time                          `json:"not_before,omitempty"`
 	Completion controlplane.CompleteBackupRequest `json:"completion"`
 	Problem    controlplane.Problem               `json:"problem,omitempty"`
+	Archive    *archiveState                      `json:"archive,omitempty"`
 }
 
 func (u *Uploader) statePath() string {
@@ -82,7 +94,7 @@ func (e *entry) valid() bool {
 		return false
 	}
 
-	if e.Phase != "building" && e.Phase != "ready" && e.Phase != "report" {
+	if e.Phase != "building" && e.Phase != "ready" && e.Phase != "report" && e.Phase != "archiving" {
 		return false
 	}
 	if e.Sessions < 0 || e.Sessions > 3 {
@@ -112,7 +124,57 @@ func (e *entry) valid() bool {
 		return false
 	}
 
+	if e.Phase == "archiving" {
+		return e.Archive != nil && e.Archive.valid(completion.Status)
+	}
+	if e.Archive != nil {
+		return false
+	}
+
 	return e.Phase != "ready" || completion.Status == "success"
+}
+
+func (a *archiveState) valid(completionStatus string) bool {
+	if a.ArchivedAt.IsZero() || a.ArchivedAt.After(time.Now().Add(time.Minute)) {
+		return false
+	}
+
+	switch a.FailedPhase {
+	case "initiate_backup":
+		if !((a.HTTPStatus == 410 && a.TerminalReason == "attempt_expired") ||
+			(a.HTTPStatus == 409 && a.TerminalReason == "attempt_conflict")) {
+			return false
+		}
+	case "complete_backup":
+		if !((a.HTTPStatus == 410 && a.TerminalReason == "attempt_expired") ||
+			(a.HTTPStatus == 409 && a.TerminalReason == "attempt_conflict") ||
+			(a.HTTPStatus == 422 && a.TerminalReason == "artifact_rejected")) {
+			return false
+		}
+	default:
+		return false
+	}
+
+	switch a.QueuePhase {
+	case "ready":
+		if completionStatus != "success" || a.ReconciliationRequired {
+			return false
+		}
+		if a.HasCiphertext {
+			return a.Disposition == "archived_with_ciphertext"
+		}
+		return a.Disposition == "archived_metadata_only"
+	case "report":
+		if a.HasCiphertext {
+			return false
+		}
+		if completionStatus == "success" {
+			return a.ReconciliationRequired && a.Disposition == "archived_unconfirmed_report"
+		}
+		return !a.ReconciliationRequired && a.Disposition == "archived_failed_report"
+	default:
+		return false
+	}
 }
 
 func (u *Uploader) save(e *entry) error {
