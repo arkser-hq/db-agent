@@ -60,12 +60,12 @@ func configFor(executable, path, goos string) (*manager.Config, error) {
 		Option: manager.KeyValue{
 			"StartType":        "automatic",
 			"DelayedAutoStart": true,
-			"Restart":          "on-failure",
 			"UserService":      false,
 		},
 	}
 	if goos == "linux" {
 		cfg.Dependencies = []string{"Wants=network-online.target", "After=network-online.target"}
+		cfg.Option["Restart"] = "on-failure"
 		cfg.Option["SystemdScript"] = systemdScript
 	}
 	return cfg, nil

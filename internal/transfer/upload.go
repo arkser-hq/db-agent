@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/fivemanage/db-agent/internal/controlplane"
+	"github.com/fivemanage/db-agent/internal/failure"
 	"github.com/fivemanage/db-agent/internal/securefile"
 )
 
@@ -140,7 +141,8 @@ func (u *Uploader) put(ctx context.Context, entry *entry, target controlplane.In
 	retry := response.StatusCode == 401 || response.StatusCode == 403 ||
 		response.StatusCode == 408 || response.StatusCode == 429 || response.StatusCode >= 500
 
-	return retry, response.Header.Get("Retry-After"), ErrUpload
+	status := &controlplane.ResponseError{StatusCode: response.StatusCode, Operation: "backup upload"}
+	return retry, response.Header.Get("Retry-After"), failure.WithCause(ErrUpload, status)
 }
 
 type uploadReader struct {

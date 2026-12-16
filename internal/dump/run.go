@@ -10,6 +10,7 @@ import (
 
 	"github.com/fivemanage/db-agent/internal/config"
 	"github.com/fivemanage/db-agent/internal/database"
+	"github.com/fivemanage/db-agent/internal/failure"
 )
 
 const DefaultBytesPerSecond = 4 << 20
@@ -58,22 +59,22 @@ func Run(ctx context.Context, dst io.Writer, settings config.DatabaseConfig, too
 func execute(ctx context.Context, dst io.Writer, cmd command, options Options) error {
 	stdout, stdoutWrite, err := os.Pipe()
 	if err != nil {
-		return ErrStart
+		return failure.At("open_dump_pipe", "", failure.WithCause(ErrStart, err))
 	}
 	defer stdout.Close()
 	defer stdoutWrite.Close()
 	stderr, stderrWrite, err := os.Pipe()
 	if err != nil {
-		return ErrStart
+		return failure.At("open_dump_pipe", "", failure.WithCause(ErrStart, err))
 	}
 	defer stderr.Close()
 	defer stderrWrite.Close()
 	p, err := startProcess(cmd, stdoutWrite, stderrWrite)
 	if err != nil {
 		if errors.Is(err, os.ErrPermission) {
-			return ErrPermission
+			return failure.At("start_dump_process", "", failure.WithCause(ErrPermission, err))
 		}
-		return ErrStart
+		return failure.At("start_dump_process", "", failure.WithCause(ErrStart, err))
 	}
 	defer p.close()
 	_ = stdoutWrite.Close()
@@ -127,13 +128,17 @@ func execute(ctx context.Context, dst io.Writer, cmd command, options Options) e
 		return contextFailure(err)
 	}
 	if result.cleanup != nil {
-		return ErrProcessCleanup
+		return failure.At("terminate_dump_process", "", failure.WithCause(ErrProcessCleanup, result.cleanup))
 	}
 	if copyErr != nil {
 		return copyErr
 	}
 	if result.err != nil || result.code != 0 {
-		return explainStderr(diagnostic.data[:diagnostic.used])
+		cause := result.err
+		if result.code != 0 {
+			cause = errors.Join(cause, dumpExitCode(result.code))
+		}
+		return failure.At("wait_for_dump_process", "", failure.WithCause(explainStderr(diagnostic.data[:diagnostic.used]), cause))
 	}
 	return nil
 }
@@ -143,6 +148,11 @@ type processResult struct {
 	err     error
 	cleanup error
 }
+
+type dumpExitCode int
+
+func (e dumpExitCode) Error() string { return "dump process exited unsuccessfully" }
+func (e dumpExitCode) ExitCode() int { return int(e) }
 
 type stderrBuffer struct {
 	data [8192]byte

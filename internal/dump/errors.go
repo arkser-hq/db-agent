@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strconv"
 	"syscall"
+
+	"github.com/fivemanage/db-agent/internal/failure"
 )
 
 var (
@@ -54,22 +56,22 @@ func explainStderr(data []byte) error {
 
 func fileFailure(err error) error {
 	if diskFull(err) {
-		return ErrDiskFull
+		return failure.WithCause(ErrDiskFull, err)
 	}
 	if errors.Is(err, os.ErrPermission) {
-		return ErrPermission
+		return failure.WithCause(ErrPermission, err)
 	}
-	return ErrCredentials
+	return failure.WithCause(ErrCredentials, err)
 }
 
 func outputFailure(err error) error {
 	if diskFull(err) {
-		return ErrDiskFull
+		return failure.WithCause(ErrDiskFull, err)
 	}
 	if errors.Is(err, os.ErrPermission) {
-		return ErrPermission
+		return failure.WithCause(ErrPermission, err)
 	}
-	return ErrOutput
+	return failure.WithCause(ErrOutput, err)
 }
 
 func diskFull(err error) bool {

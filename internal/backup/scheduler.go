@@ -11,6 +11,7 @@ import (
 
 	"github.com/fivemanage/db-agent/internal/config"
 	"github.com/fivemanage/db-agent/internal/controlplane"
+	"github.com/fivemanage/db-agent/internal/failure"
 	"github.com/fivemanage/db-agent/internal/securefile"
 	"github.com/fivemanage/db-agent/internal/transfer"
 	"github.com/robfig/cron/v3"
@@ -77,14 +78,14 @@ func (s *Scheduler) run(parent context.Context, trigger func(context.Context) er
 		return errors.New("backup scheduling requires a whole-run trigger")
 	}
 	if err := os.MkdirAll(s.dir, 0700); err != nil {
-		return &safeError{ErrState, err}
+		return &safeError{ErrState, failure.At("create_backup_directory", "", err)}
 	}
 	unlock, err := securefile.TryLock(filepath.Join(s.dir, ".schedule.lock"))
 	if errors.Is(err, securefile.ErrLocked) {
 		return ErrSchedulerRunning
 	}
 	if err != nil {
-		return &safeError{ErrState, err}
+		return &safeError{ErrState, failure.At("lock", ".schedule.lock", err)}
 	}
 	defer unlock()
 
@@ -192,11 +193,11 @@ func ReadSchedule(dir string) (*ScheduleState, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, &safeError{ErrState, err}
+		return nil, &safeError{ErrState, failure.At("read", "schedule.json", err)}
 	}
 	var state ScheduleState
 	if json.Unmarshal(data, &state) != nil || !state.valid() {
-		return nil, ErrState
+		return nil, failure.At("validate", "schedule.json", failure.Because("invalid_state", ErrState))
 	}
 	return &state, nil
 }
@@ -220,14 +221,14 @@ func (s *Scheduler) save(state ScheduleState) error {
 	path := filepath.Join(s.dir, "schedule.json")
 	staged := path + ".next"
 	if err := os.Remove(staged); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return &safeError{ErrState, err}
+		return &safeError{ErrState, failure.At("remove_staging_file", "schedule.json", err)}
 	}
 	if err := securefile.Create(staged, data); err != nil {
-		return &safeError{ErrState, err}
+		return &safeError{ErrState, failure.At("write_staging_file", "schedule.json", err)}
 	}
 	defer os.Remove(staged)
 	if err := securefile.ReplaceDurable(staged, path); err != nil {
-		return &safeError{ErrState, err}
+		return &safeError{ErrState, failure.At("replace", "schedule.json", err)}
 	}
 	return nil
 }

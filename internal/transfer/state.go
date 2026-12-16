@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/fivemanage/db-agent/internal/controlplane"
+	"github.com/fivemanage/db-agent/internal/failure"
 	"github.com/fivemanage/db-agent/internal/securefile"
 )
 
@@ -45,12 +46,12 @@ func (u *Uploader) load() (*entry, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, &safeError{ErrLocal, err}
+		return nil, &safeError{ErrLocal, failure.At("read", "pending.json", err)}
 	}
 
 	var e entry
 	if json.Unmarshal(data, &e) != nil || !e.valid() {
-		return nil, ErrLocal
+		return nil, failure.At("validate", "pending.json", failure.Because("invalid_state", ErrLocal))
 	}
 
 	e.Initiation.RequestID = e.RequestID
@@ -128,14 +129,14 @@ func (u *Uploader) save(e *entry) error {
 	// Only this reserved staging file may be removed after an interrupted save.
 	staged := u.statePath() + ".next"
 	if err := remove(staged); err != nil {
-		return err
+		return failure.At("remove_staging_file", "pending.json", err)
 	}
 	if err := securefile.Create(staged, data); err != nil {
-		return &safeError{ErrLocal, err}
+		return &safeError{ErrLocal, failure.At("write_staging_file", "pending.json", err)}
 	}
 	defer remove(staged)
 	if err := securefile.ReplaceDurable(staged, u.statePath()); err != nil {
-		return &safeError{ErrLocal, err}
+		return &safeError{ErrLocal, failure.At("replace", "pending.json", err)}
 	}
 
 	return nil

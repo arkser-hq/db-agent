@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/fivemanage/db-agent/internal/controlplane"
+	"github.com/fivemanage/db-agent/internal/failure"
 	"github.com/fivemanage/db-agent/internal/securefile"
 )
 
@@ -97,7 +98,7 @@ func (w *streamWriter) Write(p []byte) (int, error) {
 		written += n
 		p = p[n:]
 		if err != nil {
-			return written, err
+			return written, failure.At("write_ciphertext", "", err)
 		}
 	}
 
@@ -112,9 +113,9 @@ func (w *streamWriter) promote() error {
 	if err != nil {
 		w.uploadErr = true
 		if errors.Is(err, controlplane.ErrCredentialRejected) {
-			return err
+			return failure.At("initiate_backup", "", err)
 		}
-		return &safeError{ErrUpload, err}
+		return &safeError{ErrUpload, failure.At("initiate_backup", "", err)}
 	}
 
 	if target.UploadMode != "multipart" || target.PartSizeBytes != w.partSize ||
@@ -255,7 +256,7 @@ func (w *streamWriter) uploadCurrentPart(partNumber int, size int64) (string, er
 			return "", w.ctx.Err()
 		}
 		if !retry || attempt == maxPartAttempts-1 {
-			return "", err
+			return "", failure.At("upload_backup_part", "", err)
 		}
 		if authRejected {
 			forceRenew = true
@@ -318,5 +319,6 @@ func (u *Uploader) putPart(ctx context.Context, size int64, uploadURL string) (s
 	authRejected := response.StatusCode == 401 || response.StatusCode == 403
 	retry := authRejected || response.StatusCode == 408 || response.StatusCode == 429 || response.StatusCode >= 500
 
-	return "", retry, authRejected, response.Header.Get("Retry-After"), ErrUpload
+	status := &controlplane.ResponseError{StatusCode: response.StatusCode, Operation: "backup part upload"}
+	return "", retry, authRejected, response.Header.Get("Retry-After"), failure.WithCause(ErrUpload, status)
 }

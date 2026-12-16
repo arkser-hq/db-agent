@@ -9,6 +9,7 @@ import (
 
 	"github.com/fivemanage/db-agent/internal/backup"
 	"github.com/fivemanage/db-agent/internal/controlplane"
+	"github.com/fivemanage/db-agent/internal/failure"
 	"github.com/fivemanage/db-agent/internal/transfer"
 )
 
@@ -74,8 +75,10 @@ func runHeartbeatTransfers(
 
 				if errors.Is(err, backup.ErrConfirmationQueued) {
 					fmt.Fprintln(output, "Encrypted backup uploaded; waiting to confirm completion. The agent will retry automatically.")
+					failure.Log(output, "backup_retry", err)
 				} else if err != nil && !errors.Is(err, transfer.ErrBusy) && !errors.Is(err, backup.ErrRunning) {
 					fmt.Fprintln(output, "Backup transfer remains queued or failed; check local backup status.")
+					failure.Log(output, "backup_retry", err)
 				}
 			}
 		}

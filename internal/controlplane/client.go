@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/fivemanage/db-agent/internal/config"
+	"github.com/fivemanage/db-agent/internal/failure"
 )
 
 var ErrCredentialRejected = errors.New("agent credential is invalid, expired, or revoked; stop agent work and resolve access in the dashboard before restarting (do not repeatedly re-enroll)")
@@ -27,6 +28,8 @@ type ResponseError struct {
 	StatusCode int
 	Operation  string
 }
+
+func (e *ResponseError) HTTPStatus() int { return e.StatusCode }
 
 func (e *ResponseError) Error() string {
 	operation := e.Operation
@@ -186,7 +189,8 @@ func (c *Client) request(ctx context.Context, call request) ([]byte, error) {
 		}
 
 		if c.logger != nil {
-			c.logger.WarnContext(ctx, call.operation+" retry scheduled", "attempt", attempt, "delay_ms", delay.Milliseconds())
+			attrs := append(failure.Details(err), slog.Int("attempt", attempt), slog.Int64("delay_ms", delay.Milliseconds()))
+			c.logger.LogAttrs(ctx, slog.LevelWarn, call.operation+" retry scheduled", attrs...)
 		}
 
 		if err := wait(operation, delay); err != nil {
@@ -231,11 +235,12 @@ func (c *Client) send(ctx context.Context, call request, body []byte) ([]byte, e
 	defer response.Body.Close()
 
 	if response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden {
+		status := &ResponseError{StatusCode: response.StatusCode, Operation: call.operation}
 		if call.enrollment {
-			return nil, ErrInvalidEnrollmentToken, false, 0
+			return nil, failure.WithCause(ErrInvalidEnrollmentToken, status), false, 0
 		}
 
-		return nil, ErrCredentialRejected, false, 0
+		return nil, failure.WithCause(ErrCredentialRejected, status), false, 0
 	}
 
 	if call.enrollment && response.StatusCode == http.StatusConflict {

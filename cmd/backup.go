@@ -13,6 +13,7 @@ import (
 	"github.com/fivemanage/db-agent/internal/backup"
 	"github.com/fivemanage/db-agent/internal/config"
 	"github.com/fivemanage/db-agent/internal/controlplane"
+	"github.com/fivemanage/db-agent/internal/failure"
 	"github.com/fivemanage/db-agent/internal/transfer"
 	"github.com/spf13/cobra"
 )
@@ -27,7 +28,11 @@ func newBackupCommand() *cobra.Command {
 			}
 			ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGINT, syscall.SIGTERM)
 			defer stop()
-			return runConfiguredBackup(ctx, config.ResolvePath(configPath), cmd.OutOrStdout(), cmd.ErrOrStderr())
+			err := runConfiguredBackup(ctx, config.ResolvePath(configPath), cmd.OutOrStdout(), cmd.ErrOrStderr())
+			if err != nil && ctx.Err() == nil && !errors.Is(err, backup.ErrRunning) {
+				failure.Log(cmd.ErrOrStderr(), "manual_backup", err)
+			}
+			return err
 		},
 	}
 	command.Flags().BoolVar(&now, "now", false, "start a backup immediately")

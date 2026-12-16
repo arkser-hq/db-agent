@@ -12,6 +12,7 @@ import (
 
 	"github.com/fivemanage/db-agent/internal/artifact"
 	"github.com/fivemanage/db-agent/internal/controlplane"
+	"github.com/fivemanage/db-agent/internal/failure"
 	"github.com/fivemanage/db-agent/internal/key"
 	"github.com/fivemanage/db-agent/internal/securefile"
 )
@@ -216,7 +217,7 @@ func (u *session) run(ctx context.Context, source io.ReadCloser, k key.Key, comp
 func (u *Uploader) headroom() error {
 	available, err := freeSpace(u.dir)
 	if err != nil {
-		return &safeError{ErrLocal, err}
+		return &safeError{ErrLocal, failure.At("check_free_space", "", err)}
 	}
 	// Leave room for state updates and the first encrypted record before reading
 	// any SQL. Per-write checks still protect the reserve as other processes write.
@@ -370,7 +371,12 @@ func (u *Uploader) lock() (func(), error) {
 	return unlock, nil
 }
 
-func (u *session) resume(parent context.Context, e *entry) error {
+func (u *session) resume(parent context.Context, e *entry) (result error) {
+	defer func() {
+		if result != nil {
+			result = failure.Queued(max(0, time.Since(e.Initiation.StartedAt)), e.Sessions, result)
+		}
+	}()
 	ctx, cancel := context.WithTimeout(parent, u.options.SessionTimeout)
 	defer cancel()
 
@@ -396,6 +402,7 @@ func (u *session) resume(parent context.Context, e *entry) error {
 		return err
 	}
 
+	var lastFailure error
 	for attempt := 0; attempt < 3; attempt++ {
 		if ctx.Err() != nil {
 			break
@@ -405,8 +412,9 @@ func (u *session) resume(parent context.Context, e *entry) error {
 		// backup. The immutable request metadata and identity are never changed.
 		target, err := u.plane.InitiateBackup(ctx, e.Initiation)
 		if err != nil {
+			lastFailure = failure.At("initiate_backup", "", err)
 			if errors.Is(err, controlplane.ErrCredentialRejected) {
-				return err
+				return lastFailure
 			}
 
 			break
@@ -431,8 +439,9 @@ func (u *session) resume(parent context.Context, e *entry) error {
 
 			return u.deliver(ctx, e)
 		}
+		lastFailure = failure.At("upload_backup", "", err)
 		if !retry {
-			return errors.Join(err, u.fail(ctx, e, controlplane.UploadFailed))
+			return errors.Join(lastFailure, u.fail(ctx, e, controlplane.UploadFailed))
 		}
 
 		delay := retryDelay(attempt, retryAfter)
@@ -453,9 +462,12 @@ func (u *session) resume(parent context.Context, e *entry) error {
 		return errors.Join(parent.Err(), u.fail(parent, e, controlplane.UploadFailed))
 	}
 	if e.Sessions >= 3 {
-		return errors.Join(ErrUpload, u.fail(ctx, e, controlplane.UploadFailed))
+		return errors.Join(ErrUpload, lastFailure, u.fail(ctx, e, controlplane.UploadFailed))
 	}
 
+	if lastFailure != nil {
+		return &safeError{ErrPending, lastFailure}
+	}
 	return ErrPending
 }
 
@@ -485,7 +497,7 @@ func (u *session) deliver(ctx context.Context, e *entry) error {
 	if e.BackupID == "" {
 		target, err := u.plane.InitiateBackup(ctx, e.Initiation)
 		if err != nil {
-			return &safeError{ErrPending, err}
+			return &safeError{ErrPending, failure.At("initiate_backup", "", err)}
 		}
 
 		e.BackupID = target.BackupID
@@ -495,7 +507,7 @@ func (u *session) deliver(ctx context.Context, e *entry) error {
 	}
 
 	if err := u.plane.CompleteBackup(ctx, e.BackupID, e.Completion); err != nil {
-		return &safeError{ErrPending, err}
+		return &safeError{ErrPending, failure.At("complete_backup", "", err)}
 	}
 	if err := u.notify(e, true); err != nil {
 		return err
