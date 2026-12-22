@@ -222,7 +222,7 @@ func TestInstallShowsOnlyEnrollmentStageOnEarlyFailure(t *testing.T) {
 		t.Fatal("invalid API URL accepted")
 	}
 	text := output.String()
-	for _, want := range []string{"FiveManage database backups", "[1/3] Connect to FiveManage", "x Couldn't connect to FiveManage."} {
+	for _, want := range []string{"Arkser database backups", "[1/3] Connect to Arkser", "x Couldn't connect to Arkser."} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing setup feedback %q", want)
 		}

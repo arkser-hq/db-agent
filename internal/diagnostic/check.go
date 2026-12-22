@@ -44,7 +44,7 @@ func checkRecoveryKey(settings config.EncryptionConfig) database.Check {
 		if settings.KeyID != "" || settings.KeyAcknowledged {
 			check.Message = "The recovery key file path is missing. Restore the original key and its path in the private config."
 		} else {
-			check.Message = "The key isn't ready yet. Connect your database, then return to its FiveManage dashboard page to finish setup."
+			check.Message = "The key isn't ready yet. Connect your database, then return to its Arkser dashboard page to finish setup."
 		}
 		return check
 	}
@@ -58,7 +58,7 @@ func checkRecoveryKey(settings config.EncryptionConfig) database.Check {
 	case settings.KeyID != k.ID():
 		check.Message = "The recovery key doesn't match the saved key. Restore the original file before continuing."
 	case !settings.KeyAcknowledged:
-		check.Message = "The key is already on this server. Open your database in FiveManage. If FiveManage has saved a copy, select Finish setup. Otherwise, save the key file off this server, then select Finish setup."
+		check.Message = "The key is already on this server. Open your database in Arkser. If Arkser has saved a copy, select Finish setup. Otherwise, save the key file off this server, then select Finish setup."
 	default:
 		check.Passed, check.Message = true, "Recovery key is valid and confirmed."
 	}

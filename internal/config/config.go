@@ -197,7 +197,7 @@ func (c Config) Validate() error {
 	}
 
 	if !c.Encryption.KeyAcknowledged || !validKeyID(c.Encryption.KeyID) {
-		return errors.New("recovery key must be saved and acknowledged; open your database in the FiveManage dashboard and select Finish setup")
+		return errors.New("recovery key must be saved and acknowledged; open your database in the Arkser dashboard and select Finish setup")
 	}
 
 	return nil

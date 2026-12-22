@@ -91,7 +91,7 @@ func authorizeRestoreAccess(ctx context.Context, input *bufio.Reader, output io.
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(output, "  The password stays in your private local config, never sent to FiveManage.")
+	fmt.Fprintln(output, "  The password stays in your private local config. The agent never sends it to Arkser.")
 	view.ask("Restore account password", "hidden")
 	password, err := readSecret()
 	fmt.Fprintln(output)

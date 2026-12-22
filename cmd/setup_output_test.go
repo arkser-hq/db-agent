@@ -30,7 +30,7 @@ func TestSetupOutputRemainsReadableWithoutColor(t *testing.T) {
 			output.step(2, 5, "Connect your database")
 			output.section("Dashboard restores")
 			output.detail("Server", "127.0.0.1:3306")
-			output.ok("Connected to FiveManage")
+			output.ok("Connected to Arkser")
 			output.warn("Save an offline recovery copy.")
 			output.fail("Database connection needs attention.")
 			stop := output.spin("Testing the connection")
@@ -42,7 +42,7 @@ func TestSetupOutputRemainsReadableWithoutColor(t *testing.T) {
 			}
 			for _, want := range []string{
 				"Database backup setup\n", "[2/5] Connect your database", "Dashboard restores",
-				"Server     127.0.0.1:3306", "  + Connected to FiveManage",
+				"Server     127.0.0.1:3306", "  + Connected to Arkser",
 				"  ! Save an offline recovery copy.", "  x Database connection needs attention.",
 			} {
 				if !strings.Contains(text, want) {

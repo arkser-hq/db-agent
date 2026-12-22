@@ -128,7 +128,7 @@ func TestKeyAccess(t *testing.T) {
 	}
 
 	settings.KeyAcknowledged = false
-	if check := checkRecoveryKey(settings); check.Passed || !strings.Contains(check.Message, "If FiveManage has saved a copy, select Finish setup") || strings.Contains(check.Message, k.RecoveryString()) {
+	if check := checkRecoveryKey(settings); check.Passed || !strings.Contains(check.Message, "If Arkser has saved a copy, select Finish setup") || strings.Contains(check.Message, k.RecoveryString()) {
 		t.Fatal("unconfirmed key was not reported safely with dashboard instructions")
 	}
 	settings.KeyID = strings.Repeat("a", 64)

@@ -22,7 +22,7 @@ function Assert-DbAgentUri {
 
 function Get-DbAgentRelease {
     if (-not $script:DbAgentReleaseVersion -or $script:DbAgentReleaseSHA256 -cnotmatch '^[0-9a-f]{64}$') {
-        throw 'This installer has not been provisioned. Obtain the published FiveManage installer.'
+        throw 'This installer has not been provisioned. Obtain the published Arkser installer.'
     }
     $uri = $null
     if (-not [uri]::TryCreate($script:DbAgentReleaseUrl, [UriKind]::Absolute, [ref]$uri)) {
@@ -123,7 +123,7 @@ function New-DbAgentRequest {
     $request.UseDefaultCredentials = $false
     $request.Timeout = 30000
     $request.ReadWriteTimeout = 30000
-    $request.UserAgent = 'FiveManage-db-agent-installer'
+    $request.UserAgent = 'Arkser-db-agent-installer'
     $request.Headers['Accept-Encoding'] = 'identity'
     return $request
 }

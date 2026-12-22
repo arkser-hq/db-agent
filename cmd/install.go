@@ -41,8 +41,8 @@ var installCmd = &cobra.Command{
 		}
 
 		output := newSetupOutput(cmd.OutOrStdout())
-		output.title("FiveManage database backups", "Connect this server here, then finish setup in your dashboard.")
-		output.step(1, 3, "Connect to FiveManage")
+		output.title("Arkser database backups", "Connect this server here, then finish setup in your dashboard.")
+		output.step(1, 3, "Connect to Arkser")
 
 		settings, err := ensureEnrollment(cmd.Context(), path, installAPIURL, func() (string, error) {
 			if setupToken != "" {
@@ -68,11 +68,11 @@ var installCmd = &cobra.Command{
 			return enrollment.Enroll(ctx, path, apiURL, token, version)
 		})
 		if err != nil {
-			output.fail("Couldn't connect to FiveManage.")
+			output.fail("Couldn't connect to Arkser.")
 			return err
 		}
 
-		output.ok("Connected to FiveManage")
+		output.ok("Connected to Arkser")
 
 		// The service starts before the database prompts, so closing this
 		// terminal leaves an agent the dashboard can still see and finish.
@@ -129,7 +129,7 @@ var installCmd = &cobra.Command{
 
 func showDashboardSetupNextStep(output setupOutput) {
 	output.section("Finish setup in your dashboard")
-	output.info("Open your database in FiveManage. If FiveManage has saved a recovery key copy, select Finish setup.")
+	output.info("Open your database in Arkser. If Arkser has saved a copy of your recovery key, select Finish setup.")
 	output.note("If you're keeping your own copy, follow the dashboard's instructions to save the key file off this server, then select Finish setup.")
 }
 

@@ -52,8 +52,8 @@ func configFor(executable, path, goos string) (*manager.Config, error) {
 	}
 	cfg := &manager.Config{
 		Name:        Name,
-		DisplayName: "FiveManage Database Agent",
-		Description: "FiveManage customer-hosted MySQL and MariaDB backup agent",
+		DisplayName: "Arkser Database Agent",
+		Description: "Arkser customer-hosted MySQL and MariaDB backup agent",
 		Executable:  executable,
 		Arguments:   []string{"service-run", "--config", path},
 		EnvVars:     map[string]string{"DB_AGENT_SERVICE_NAME": Name},

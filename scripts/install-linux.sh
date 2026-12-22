@@ -114,7 +114,7 @@ main() {
     release_base_url="${DB_AGENT_RELEASE_BASE_URL:-}"
   fi
   [ -n "$release_public_key" ] && [ -n "$release_base_url" ] \
-    || die "Release hosting/signing trust is not provisioned; obtain the published FiveManage installer."
+    || die "Release hosting/signing trust is not provisioned; obtain the published Arkser installer."
   case "$release_channel" in stable|staging) ;; *) die "Invalid installer release channel." ;; esac
   release_base_url="${release_base_url%/}"
   case "$release_base_url" in
