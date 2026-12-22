@@ -1,8 +1,8 @@
-# FiveManage Database Agent (`db-agent`)
+# Arkser Database Agent (`db-agent`)
 
 Automatic, encrypted MySQL and MariaDB backups for your game server.
 
-`db-agent` runs quietly as a Windows Service or Linux `systemd` service, takes low-impact backups of your local database, compresses and encrypts them with AES-256-GCM before upload, and reports status to your FiveManage dashboard.
+`db-agent` runs as a Windows service or Linux `systemd` service. It compresses each backup of your local database, encrypts it with AES-256-GCM before upload, and reports its status to your Arkser dashboard.
 
 - **Outbound-only:** No inbound ports to open; works behind NAT and dynamic IPs.
 - **Zero-lock InnoDB dumps:** Uses `--single-transaction`, low process priority, and I/O throttling to avoid game-server lag.
@@ -35,36 +35,29 @@ Automatic, encrypted MySQL and MariaDB backups for your game server.
 | **Database** | Local MySQL 5.7+ or MariaDB 10.3+ (loopback TCP) |
 | **Dump client** | Matching `mysqldump` or `mariadb-dump` (same family and major version, minor >= server) |
 | **Permissions** | Administrator on Windows; `root` / `sudo` on Linux |
-| **Network** | Outbound HTTPS to FiveManage, backup storage, and GitHub Releases |
+| **Network** | Outbound HTTPS to Arkser, backup storage, and GitHub Releases |
 | **Disk space** | Free space for temporary transfer chunks plus at least 256 MiB reserve |
 
 ---
 
 ## Quickstart
 
-### 1. Create a database in FiveManage
+### 1. Add your database to Arkser
 
-Open your team's **Databases** page in the FiveManage dashboard, create a new database, and copy the install command (or one-time setup token).
+In the Arkser dashboard, open your team's **Databases** page and add your database. Select your server's operating system and copy the install command.
 
 ### 2. Run the installer
 
-**Windows** — open **64-bit PowerShell as Administrator**:
+Run the command on the server that hosts your database:
 
-```powershell
-irm https://fivemanage.com/install/database.ps1 | iex
-```
+- **Windows:** Open 64-bit PowerShell as Administrator and paste the command.
+- **Linux** (`amd64` / `arm64` with `systemd`): Open a terminal as a user with `sudo` access and paste the command.
 
-**Linux** (`amd64` / `arm64` with `systemd`):
-
-```sh
-curl -fsSL https://fivemanage.com/install/database.sh | sudo bash
-```
-
-> **Tip:** The dashboard also gives you a one-liner that pre-fills your one-time setup token (`-AuthToken '<token>'` on Windows or `--auth '<token>'` on Linux). Treat that command as a secret — don't share it or record your screen while running it.
+> If the command includes your one-time setup token (`-AuthToken` on Windows or `--auth` on Linux), keep it private. Don't share the command or record your screen while running it.
 
 ### 3. Follow the setup prompts
 
-1. **Connect to FiveManage:** Paste your one-time setup token (skipped if passed via the dashboard command). The agent registers and starts its background service immediately.
+1. **Connect to Arkser:** Paste your one-time setup token if prompted. The agent registers and starts its background service immediately.
 2. **Connect your database:** Paste a connection string or enter the host, port, username, password, and application database name manually:
    ```text
    mysql://user:password@127.0.0.1:3306/es_extended?charset=utf8mb4&connectionLimit=50
@@ -79,7 +72,7 @@ curl -fsSL https://fivemanage.com/install/database.sh | sudo bash
 
 ### 4. Finish in the dashboard
 
-Return to your database page in FiveManage. If FiveManage has saved a recovery key copy, click **Finish setup** without copying or pasting the key. If you're keeping your own copy, save the file shown in the dashboard somewhere safe off the server and confirm it there.
+Return to your database page in Arkser. If Arkser has saved a copy of your recovery key, click **Finish setup** without copying or pasting the key. If you're keeping your own copy, save the file shown in the dashboard somewhere safe off the server and confirm it there.
 
 If database setup was interrupted, run `db-agent configure` to resume. After fixing local issues, run `db-agent test` to verify setup, then finish or retry in the dashboard. You don't need to create a new key. Check **Backups** to confirm your first backup completed. After setup, `db-agent backup --now` can also run a backup on demand.
 
@@ -109,7 +102,7 @@ db-agent version                      # Print the installed version
 
 ## Backups & schedules
 
-- **Managing settings:** Change your backup schedule (Hourly, Every 6 hours, Every 12 hours, Daily, or custom 5-field cron), retention days, compression (`zstd` / `gzip`), I/O throttling, and auto-updates from your database's **Settings** tab in FiveManage. Changes apply automatically on the agent's next heartbeat (within 60 seconds) without restarting.
+- **Managing settings:** Change your backup schedule (Hourly, Every 6 hours, Every 12 hours, Daily, or custom 5-field cron), retention days, compression (`zstd` / `gzip`), I/O throttling, and auto-updates from your database's **Settings** tab in Arkser. Changes apply automatically on the agent's next heartbeat (within 60 seconds) without restarting.
 - **Local time:** Cron expressions run in the server's local timezone.
 - **No overlap:** Only one backup, transfer recovery, or restore runs at a time. Overlapping scheduled ticks are skipped rather than queued.
 - **Large databases:** Backups stream through compression and encryption and use multipart uploads for larger databases while keeping at least 256 MiB of free disk headroom.
@@ -121,7 +114,7 @@ db-agent version                      # Print the installed version
 
 ### Option 1: Dashboard restore (isolated database)
 
-If you enabled restore access during setup (or via `db-agent configure --restore-access`), open **Backups** in the FiveManage dashboard and click **Restore** on any completed backup.
+If you enabled restore access during setup (or via `db-agent configure --restore-access`), open **Backups** in the Arkser dashboard and click **Restore** on any completed backup.
 
 - The agent downloads and decrypts the backup automatically using its local key.
 - It imports into a **brand-new isolated database** (`fm_restore_*`) so your live game database is never overwritten.
@@ -142,7 +135,7 @@ db-agent restore --file ./backup.dbak --output ./recovered.sql
 
 #### Recovering on a replacement server (offline)
 
-If your original server is gone, download a retained `.dbak` file from **Backups** in the dashboard and get your recovery key (from your own backup, or by clicking **Download recovery key** in **Settings** as the organization owner if you enabled FiveManage managed recovery keys).
+If your original server is gone, download a retained `.dbak` file from **Backups** in the dashboard. Use your own copy of the recovery key. If Arkser stores a copy, an organization owner can download it from **Settings → Download recovery key**.
 
 Offline recovery needs only the `db-agent` executable, the `.dbak` file, and the key file — no enrollment or internet connection required. First lock down the key file's permissions:
 
@@ -183,12 +176,19 @@ Updates never touch your `config.yaml`, `encryption.key`, or database users.
 <details>
 <summary>Upgrading from v0.1.0 on Windows (before automatic GitHub release discovery)</summary>
 
-Run these three commands in **64-bit PowerShell as Administrator** — your `config.yaml` and `encryption.key` in `C:\ProgramData\db-agent\` stay untouched:
+Copy just the HTTPS URL ending in `/install/database.ps1` from the Arkser dashboard's Windows install command. In **64-bit PowerShell as Administrator**, download the installer before stopping the service. Your `config.yaml` and `encryption.key` in `C:\ProgramData\db-agent\` stay untouched:
+
+```powershell
+$installerUrl = Read-Host 'Windows installer URL'
+$installer = [scriptblock]::Create((irm $installerUrl -ErrorAction Stop))
+```
+
+Once the download succeeds, run:
 
 ```powershell
 db-agent stop
 Rename-Item 'C:\Program Files\db-agent\db-agent.exe' 'db-agent.exe.v0.1.0.bak'
-& ([scriptblock]::Create((irm https://fivemanage.com/install/database.ps1))) -ServiceOnly
+& $installer -ServiceOnly
 ```
 
 </details>
@@ -199,7 +199,7 @@ Rename-Item 'C:\Program Files\db-agent\db-agent.exe' 'db-agent.exe.v0.1.0.bak'
 
 ### What leaves your server
 
-| Stays on your server | Sent to FiveManage |
+| Stays on your server | Sent to Arkser |
 | --- | --- |
 | Database passwords & connection strings | Encrypted backup files (`.dbak`, AES-256-GCM) |
 | Plaintext SQL dumps | Agent metadata (OS, arch, version, hostname, DB engine/version) |
@@ -208,9 +208,9 @@ Rename-Item 'C:\Program Files\db-agent\db-agent.exe' 'db-agent.exe.v0.1.0.bak'
 
 ### Recovery key options
 
-- **Managed copy (default for new databases):** The original key stays on your server and is used for all normal backups and restores. `db-agent` also uploads an encrypted copy to FiveManage so an organization owner (after a fresh sign-in) can download it even if the original server is lost. Holding a copy means FiveManage can decrypt your backups; you can opt out when creating a database.
+- **Managed copy (default for new databases):** The original key stays on your server and is used for all normal backups and restores. `db-agent` also uploads an encrypted copy to Arkser so an organization owner (after a fresh sign-in) can download it even if the original server is lost. Holding a copy means Arkser can decrypt your backups; you can opt out when creating a database.
 - **Self-managed (opt-out):** The key never leaves your server. Save a copy of `encryption.key` in a password manager or off-server storage — if both the server and your copy are lost, backups cannot be decrypted.
-- For existing self-managed databases, an organization owner can opt in later from **Settings → Store a copy with FiveManage** without changing the key or affecting existing backups.
+- For existing self-managed databases, an organization owner can opt in later from **Settings → Store a copy with Arkser** without changing the key or affecting existing backups.
 
 ---
 
