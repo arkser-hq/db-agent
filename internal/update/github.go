@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	githubRepository = "fivemanage/db-agent"
+	githubRepository = "arkser-hq/db-agent"
 	githubReleases   = "https://api.github.com/repos/" + githubRepository + "/releases"
 	githubDownloads  = "https://github.com/" + githubRepository + "/releases/download/"
 	maxReleaseBytes  = 4 << 20
@@ -128,7 +128,7 @@ func (c Client) fetchGitHub(ctx context.Context, rawURL string, limit int64, api
 	if err != nil {
 		return nil, 0, err
 	}
-	req.Header.Set("User-Agent", "fivemanage-db-agent")
+	req.Header.Set("User-Agent", "arkser-db-agent")
 	if api {
 		req.Header.Set("Accept", "application/vnd.github+json")
 		req.Header.Set("X-GitHub-Api-Version", "2022-11-28")

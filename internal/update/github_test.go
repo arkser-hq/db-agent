@@ -63,7 +63,7 @@ func githubFixture(t *testing.T, version, goos, goarch string) (Client, Manifest
 	if goos == "windows" {
 		artifact += ".exe"
 	}
-	manifest := sign(t, Manifest{Version: version, OS: goos, Arch: goarch, URL: githubDownloads + "v" + version + "/" + artifact, SHA256: hex.EncodeToString(checksum[:])}, private)
+	manifest := sign(t, Manifest{Version: version, OS: goos, Arch: goarch, URL: "https://github.com/arkser-hq/db-agent/releases/download/v" + version + "/" + artifact, SHA256: hex.EncodeToString(checksum[:])}, private)
 	published := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
 	release := githubRelease{TagName: "v" + version, PublishedAt: &published, Prerelease: strings.Contains(version, "-rc.")}
 	client := Client{PublicKey: public, Version: "1.0.0", OS: goos, Arch: goarch, Credential: "must-not-reach-github"}
@@ -78,12 +78,12 @@ func TestGitHubLatestStableCheckAndStage(t *testing.T) {
 			client.HTTP = githubTestHTTP(t, func(w http.ResponseWriter, r *http.Request) {
 				requests++
 				switch r.Host + r.URL.Path {
-				case "api.github.com/repos/" + githubRepository + "/releases/latest":
+				case "api.github.com/repos/arkser-hq/db-agent/releases/latest":
 					if r.URL.RawQuery != "" || r.Header.Get("Accept") != "application/vnd.github+json" || r.Header.Get("X-GitHub-Api-Version") == "" {
 						t.Error("unexpected GitHub API request")
 					}
 					json.NewEncoder(w).Encode(release)
-				case "github.com/" + githubRepository + "/releases/download/v1.1.0/" + platform[0] + "-" + platform[1] + ".json":
+				case "github.com/arkser-hq/db-agent/releases/download/v1.1.0/" + platform[0] + "-" + platform[1] + ".json":
 					if r.URL.RawQuery != "" {
 						t.Error("local settings were added to the asset request")
 					}
@@ -135,7 +135,7 @@ func TestGitHubStagingSelectsNewestNumericCandidateAcrossPages(t *testing.T) {
 	pages, manifests := 0, 0
 	client.HTTP = githubTestHTTP(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/repos/" + githubRepository + "/releases":
+		case "/repos/arkser-hq/db-agent/releases":
 			pages++
 			if r.URL.Query().Get("per_page") != "100" {
 				t.Error("unexpected pagination size")
@@ -148,7 +148,7 @@ func TestGitHubStagingSelectsNewestNumericCandidateAcrossPages(t *testing.T) {
 			default:
 				t.Error("unexpected page")
 			}
-		case "/" + githubRepository + "/releases/download/v1.1.0-rc.10/windows-amd64.json":
+		case "/arkser-hq/db-agent/releases/download/v1.1.0-rc.10/windows-amd64.json":
 			manifests++
 			json.NewEncoder(w).Encode(manifest)
 		default:
@@ -236,7 +236,7 @@ func TestGitHubRejectsInvalidLatestRelease(t *testing.T) {
 }
 
 func TestGitHubRequiresMatchingSignedReleaseManifest(t *testing.T) {
-	for _, scenario := range []string{"signature", "wrong key", "platform", "channel", "release version", "artifact URL", "malformed", "trailing data", "missing", "oversized"} {
+	for _, scenario := range []string{"signature", "wrong key", "platform", "channel", "release version", "artifact URL", "legacy repository", "malformed", "trailing data", "missing", "oversized"} {
 		t.Run(scenario, func(t *testing.T) {
 			client, manifest, private, release := githubFixture(t, "1.1.0", "linux", "amd64")
 			switch scenario {
@@ -255,6 +255,9 @@ func TestGitHubRequiresMatchingSignedReleaseManifest(t *testing.T) {
 				manifest = sign(t, manifest, private)
 			case "artifact URL":
 				manifest.URL = "https://example.com/other-release"
+				manifest = sign(t, manifest, private)
+			case "legacy repository":
+				manifest.URL = strings.Replace(manifest.URL, "/arkser-hq/", "/fivemanage/", 1)
 				manifest = sign(t, manifest, private)
 			}
 			client.HTTP = githubTestHTTP(t, func(w http.ResponseWriter, r *http.Request) {

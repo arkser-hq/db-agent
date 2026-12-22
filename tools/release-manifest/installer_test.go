@@ -48,7 +48,7 @@ func TestWindowsInstallerPinsOnlyVerifiedManifestValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifest := update.Manifest{Version: "1.2.3", OS: "windows", Arch: "amd64", URL: "https://github.com/fivemanage/db-agent/releases/download/v1.2.3/db-agent-1.2.3-windows-amd64.exe", SHA256: strings.Repeat("a", 64)}
+	manifest := update.Manifest{Version: "1.2.3", OS: "windows", Arch: "amd64", URL: "https://github.com/arkser-hq/db-agent/releases/download/v1.2.3/db-agent-1.2.3-windows-amd64.exe", SHA256: strings.Repeat("a", 64)}
 	manifest.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(private, manifest.Payload()))
 	for _, name := range []string{"valid", "staging", "staging without opt in", "tampered checksum", "wrong platform", "wrong key"} {
 		t.Run(name, func(t *testing.T) {
